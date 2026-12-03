@@ -1,3 +1,4 @@
+import { DEFAULT_HANDS, type HandParams } from './input/handTracks';
 import { DEFAULT_ONE_EURO, type OneEuroParams } from './input/oneEuro';
 import { DEFAULT_PEN, type PenParams } from './input/pinch';
 import { DEFAULT_RECORDER, type RecorderParams } from './input/strokes';
@@ -12,9 +13,10 @@ export interface Tuning {
   pen: PenParams;
   recorder: RecorderParams;
   recognizer: RecognizerParams;
+  hands: HandParams;
 }
 
-const GROUPS = ['filter', 'pen', 'recorder', 'recognizer'] as const;
+const GROUPS = ['filter', 'pen', 'recorder', 'recognizer', 'hands'] as const;
 
 // v2 stores only values that differ from the defaults, so improved defaults still reach a
 // browser that has touched a slider. (v1 stored everything, freezing old defaults forever.)
@@ -29,6 +31,7 @@ export function defaultTuning(): Tuning {
     pen: { ...DEFAULT_PEN },
     recorder: { ...DEFAULT_RECORDER },
     recognizer: { ...DEFAULT_RECOGNIZER },
+    hands: { ...DEFAULT_HANDS },
   };
 }
 

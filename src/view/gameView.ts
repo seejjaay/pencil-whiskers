@@ -7,7 +7,8 @@ import { RULES, type Game, type GameEvent, type Threat } from '../game/game';
 import type { Prefs } from '../prefs';
 import { SHAPES } from '../recognizer/shapes';
 import { CREAM, FONT, INK, PINK, PINK_DARK, circle, heartPath, outlined, phase, roundRect } from './art/draw';
-import { drawCat, type Mood } from './art/cat';
+import type { Mood } from './art/cat';
+import { drawScene } from './art/scene';
 import { artFor } from './art/registry';
 import { Particles, Shake } from './particles';
 import { POWERS, POWER_RULES, powerDef, type PowerKind } from '../game/powerups';
@@ -26,13 +27,18 @@ export interface FieldGeom {
   bottom: number;
   catX: number;
   catY: number;
+  /** Scale of the Antha-and-Bailey figure (drawn in cat units around catX, catY). */
+  figScale: number;
 }
 
 export function fieldGeom(w: number, h: number): FieldGeom {
   const margin = Math.min(110, w * 0.09);
   const catY = h - 78;
+  const figScale = Math.min(0.9, Math.max(0.68, h / 1000));
   // top: low enough that a fresh threat's bubble clears the score and wave label above it
-  return { w, h, left: margin, right: w - margin, top: Math.round(Math.min(205, Math.max(150, h * 0.3))), bottom: catY - 76, catX: w / 2, catY };
+  // bottom: a threat touches the pair at the top of Antha's hair (196 cat units above Bailey)
+  const top = Math.round(Math.min(205, Math.max(150, h * 0.3)));
+  return { w, h, left: margin, right: w - margin, top, bottom: catY - Math.round(186 * figScale), catX: w / 2, catY, figScale };
 }
 
 export function toScreen(g: FieldGeom, x: number, y: number): { x: number; y: number } {
@@ -69,7 +75,7 @@ export function drawGlyph(ctx: CanvasRenderingContext2D, id: string, cx: number,
   ctx.restore();
 }
 
-/** Thought bubble with the threat's symbols; drawn ones fade, the next one is underlined. */
+/** Thought bubble with the threat's symbols; drawn ones fade, the rest can be drawn in any order. */
 function bubble(ctx: CanvasRenderingContext2D, t: Threat, x: number, y: number, now: number, flash: number): void {
   const n = t.symbols.length;
   const cell = 46;
@@ -84,22 +90,12 @@ function bubble(ctx: CanvasRenderingContext2D, t: Threat, x: number, y: number, 
   outlined(ctx, flash > 0 ? '#ffe3ee' : '#fff');
   for (let i = 0; i < n; i++) {
     const gx = x - w / 2 + 13 + cell * i + cell / 2;
-    const done = i < t.cleared;
-    const next = i === t.cleared;
-    const wobble = next ? Math.sin(now / 260 + i) * 1.5 : 0;
+    const done = t.done[i];
+    const wobble = done ? 0 : Math.sin(now / 260 + i) * 1.5;
     ctx.save();
-    ctx.globalAlpha = done ? 0.2 : next ? 1 : 0.5;
-    drawGlyph(ctx, t.symbols[i], gx, by + wobble, 30, INK, next ? 5 : 4);
+    ctx.globalAlpha = done ? 0.2 : 1;
+    drawGlyph(ctx, t.symbols[i], gx, by + wobble, 30, INK, done ? 4 : 5);
     ctx.restore();
-    if (next && n > 1) {
-      ctx.beginPath();
-      ctx.moveTo(gx - 12, by + 22);
-      ctx.lineTo(gx + 12, by + 22);
-      ctx.lineWidth = 4;
-      ctx.lineCap = 'round';
-      ctx.strokeStyle = PINK_DARK;
-      ctx.stroke();
-    }
   }
 }
 
@@ -195,11 +191,11 @@ export class GameView {
           break;
         }
         case 'miss':
-          this.pop('nyeh?', geom.catX - 140, geom.catY - 40, now, '#7d6f75', 22);
+          this.pop('nyeh?', geom.catX - 165, geom.catY - 40, now, '#7d6f75', 22);
           break;
         case 'escape':
           this.setMood('startled', now, 900, geom.catX, geom);
-          this.pop('eep!', geom.catX, geom.catY - 118, now, '#c2455f', 26);
+          this.pop('eep!', geom.catX + 170, geom.catY - 110, now, '#c2455f', 26);
           this.particles.burst('dot', geom.catX, geom.catY - 40, 14, { colors: ['#d8d2cf', '#b9c3d6'], speed: [100, 260] });
           this.kick(e.threat.boss ? 12 : 7);
           this.spawnTimes.delete(e.threat.id);
@@ -220,7 +216,8 @@ export class GameView {
           for (let i = 0; i < 5; i++) this.particles.burst('star', geom.w * (0.15 + i * 0.175), geom.top - 40, 5, { speed: [60, 160], gravity: 260, size: [6, 10] });
           break;
         case 'gameOver':
-          this.setMood('startled', now, 60_000, geom.catX, geom);
+          // ended by the player: he just keeps napping
+          if (!e.quit) this.setMood('startled', now, 60_000, geom.catX, geom);
           break;
         case 'multiHit':
           this.pop(MULTI_WORDS[Math.min(e.count, MULTI_WORDS.length - 1)], geom.w / 2, geom.h * 0.5, now, PINK_DARK, 30);
@@ -256,7 +253,7 @@ export class GameView {
           }
           break;
         case 'powerEmpty':
-          this.pop(`no ${powerDef(e.kind).label} saved`, geom.catX, geom.catY - 130, now, '#7d6f75', 18);
+          this.pop(`no ${powerDef(e.kind).label} saved`, geom.catX + 200, geom.catY - 40, now, '#7d6f75', 18);
           break;
         case 'powerEnd':
           this.pop(e.kind === 'barrier' ? 'barrier down' : 'time back to normal', geom.w / 2, geom.h * 0.55, now, '#7d6f75', 18);
@@ -284,14 +281,20 @@ export class GameView {
     this.drawThreats(ctx, game, now, geom);
     this.drawGhosts(ctx, now, geom);
     if (game.barrierActive) this.drawBarrier(ctx, game, now, geom);
-    drawCat(ctx, {
-      x: geom.catX,
-      y: geom.catY,
+    ctx.save();
+    ctx.translate(geom.catX, geom.catY);
+    ctx.scale(geom.figScale, geom.figScale);
+    drawScene(ctx, {
+      x: 0,
+      y: 0,
       mood: this.mood,
       t: this.moodMs ? Math.min(1, (now - this.moodStart) / this.moodMs) : 0,
+      elapsed: now - this.moodStart,
       now,
       lean: this.lean,
+      cat: this.prefs.cat,
     });
+    ctx.restore();
     this.particles.draw(ctx);
     ctx.restore();
 
@@ -323,7 +326,7 @@ export class GameView {
       ctx.restore();
       ctx.save();
       ctx.globalAlpha = grow;
-      bubble(ctx, { symbols: [it.symbol], cleared: 0 } as unknown as Threat, p.x, p.y - 82, now, 0);
+      bubble(ctx, { symbols: [it.symbol], done: [false] } as unknown as Threat, p.x, p.y - 82, now, 0);
       ctx.restore();
     }
   }
@@ -469,7 +472,8 @@ export class GameView {
     ctx.strokeText(score, geom.w / 2, 52);
     ctx.fillText(score, geom.w / 2, 52);
     ctx.font = `700 16px ${FONT}`;
-    const label = game.spec.boss ? `wave ${game.wave} · boss` : `wave ${game.wave}`;
+    const level = game.difficulty === 'easy' ? '' : ` · ${game.difficulty}`;
+    const label = `wave ${game.wave}${game.spec.boss ? ' · boss' : ''}${level}`;
     ctx.strokeText(label, geom.w / 2, 76);
     ctx.fillText(label, geom.w / 2, 76);
 

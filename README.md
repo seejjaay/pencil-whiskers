@@ -1,6 +1,6 @@
 # Pencil Whiskers
 
-Thomas the cat is napping. Household threats creep toward him, each thinking of a shape.
+Bailey the cat is napping on Antha’s lap. Household threats creep toward them, each thinking of a shape.
 Pinch your thumb and index finger in front of the webcam and draw that shape in the air to
 send them packing. Mouse works too: hold the button and drag.
 
@@ -23,9 +23,11 @@ Open http://localhost:5173 and allow the camera. No camera? It falls back to the
 | | |
 |---|---|
 | Draw | Pinch thumb + index finger and move (or hold the left mouse button) |
+| Co-op | Up to 4 hands can draw at once (two people, both hands): each gets its own yarn colour, and the score is shared. Lower it with T → "hands: most at once" (reload) on a slow laptop |
 | Start / play again | Draw a circle, or press Start |
 | Pause | P or Esc (switching tabs pauses too) |
-| Settings | Sound, screen shake, camera tint, lives (1–5), and "Teach Thomas my shapes" calibration |
+| End game | The End game button (bottom left, during a run); click twice to confirm. Keeps your score |
+| Settings | Cat (Bailey, Thomas, Fluffy or Beanie, each with his own personality), sound, screen shake, camera tint, lives (1–5), difficulty (Easy, Medium, Hard), and "Teach Bailey my shapes" calibration |
 | Camera / mouse | M |
 | Debug | D: performance HUD · T: input tuning · [ and ] then L: tag and save strokes |
 | Power-ups | Draw a falling gift's shape to save it; draw spiral (slow time), ∞ (erase all) or ∩ (barrier) to use it |
@@ -59,7 +61,7 @@ Manual alternative: run `npm run build` and publish the contents of `dist/` to a
 
 - `src/tracking`: webcam frames go to a Web Worker running MediaPipe HandLandmarker;
   the 60+ fps render loop only reads the latest result and never waits for it.
-- `src/input`: pinch detection with hysteresis and a release hold, One Euro smoothing,
+- `src/input`: co-op hand tracks (a stable pen per hand), pinch detection with hysteresis and a release hold, One Euro smoothing,
   stroke recording, and the camera/mouse `PointerSource`s.
 - `src/recognizer`: a $1-style template matcher with per-shape rotation and corner rules,
   tuned on real camera strokes (`tests/fixtures`), plus personal templates from calibration.

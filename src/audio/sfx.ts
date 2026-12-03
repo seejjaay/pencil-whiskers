@@ -204,7 +204,7 @@ export function playEventSounds(sfx: Sfx, events: readonly GameEvent[], combo: n
         sfx.meow('happy');
         break;
       case 'gameOver':
-        sfx.meow('sad');
+        if (!e.quit) sfx.meow('sad');
         break;
       case 'multiHit':
         sfx.plink(7);

@@ -1,4 +1,7 @@
 /** Player-facing settings (the tuning panel is for input internals; this is for everyone). */
+import { DEFAULT_CAT, isCatId, type CatId } from './cat';
+import { isDifficulty, type Difficulty } from './game/waves';
+
 export interface Prefs {
   sound: boolean;
   shake: boolean;
@@ -6,12 +9,16 @@ export interface Prefs {
   tint: number;
   /** Lives (nap hearts) per run, a whole number from MIN_HEARTS to MAX_HEARTS. */
   hearts: number;
+  /** Which cat naps on Antha's lap. */
+  cat: CatId;
+  /** Applies from the next game. */
+  difficulty: Difficulty;
 }
 
 export const MIN_HEARTS = 1;
 export const MAX_HEARTS = 5;
 
-export const DEFAULT_PREFS: Readonly<Prefs> = { sound: true, shake: true, tint: 0.28, hearts: 1 };
+export const DEFAULT_PREFS: Readonly<Prefs> = { sound: true, shake: true, tint: 0.28, hearts: 1, cat: DEFAULT_CAT, difficulty: 'easy' };
 
 const KEY = 'pencil-whiskers.prefs.v1';
 
@@ -22,6 +29,8 @@ export function changedPrefs(p: Prefs): Partial<Prefs> {
   if (p.shake !== DEFAULT_PREFS.shake) out.shake = p.shake;
   if (p.tint !== DEFAULT_PREFS.tint) out.tint = p.tint;
   if (p.hearts !== DEFAULT_PREFS.hearts) out.hearts = p.hearts;
+  if (p.cat !== DEFAULT_PREFS.cat) out.cat = p.cat;
+  if (p.difficulty !== DEFAULT_PREFS.difficulty) out.difficulty = p.difficulty;
   return out;
 }
 
@@ -35,6 +44,8 @@ export function applyPrefs(p: Prefs, saved: unknown): void {
   if (typeof s.hearts === 'number' && Number.isFinite(s.hearts)) {
     p.hearts = Math.min(MAX_HEARTS, Math.max(MIN_HEARTS, Math.round(s.hearts)));
   }
+  if (isCatId(s.cat)) p.cat = s.cat;
+  if (isDifficulty(s.difficulty)) p.difficulty = s.difficulty;
 }
 
 export function loadPrefs(): Prefs {

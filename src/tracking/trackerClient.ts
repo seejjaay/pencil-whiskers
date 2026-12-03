@@ -9,10 +9,13 @@ export interface TrackerOptions {
   inputWidth: number;
   /** Give up on model load after this long. */
   loadTimeoutMs: number;
+  /** Most hands tracked at once (each can draw). Read when the model loads. */
+  maxHands: number;
 }
 
 export interface TrackResult {
-  hand: HandFrame | null;
+  /** Every hand in view; empty when none. */
+  hands: HandFrame[];
   /** performance.now() when the result arrived on the main thread. */
   receivedAt: number;
   /** When the frame was captured (rVFC captureTime, else grab time): the right clock for filtering. */
@@ -116,7 +119,7 @@ export class TrackerClient {
       };
     });
 
-    this.post({ type: 'init', wasmBase: this.opts.wasmBase, modelUrl: this.opts.modelUrl, delegate: this.opts.delegate });
+    this.post({ type: 'init', wasmBase: this.opts.wasmBase, modelUrl: this.opts.modelUrl, delegate: this.opts.delegate, maxHands: this.opts.maxHands });
     this.rvfcHandle = this.video.requestVideoFrameCallback(this.onVideoFrame);
     return readyPromise;
   }
@@ -196,8 +199,8 @@ export class TrackerClient {
     }
     this.stats.inferMs.add(msg.inferMs);
     this.trackRate.tick(now);
-    if (msg.hand) this.handRate.tick(now);
-    this.latest = { hand: msg.hand, receivedAt: now, frameTime, frameId: msg.frameId };
+    if (msg.hands.length) this.handRate.tick(now);
+    this.latest = { hands: msg.hands, receivedAt: now, frameTime, frameId: msg.frameId };
     for (const fn of this.listeners) fn(this.latest);
   }
 }

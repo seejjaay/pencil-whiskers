@@ -1,7 +1,7 @@
 import { CameraError, openCamera, openFakeCamera } from './camera/camera';
 import { RenderStats, renderHud, snapshot } from './debug/hud';
 import { mountTuningPanel } from './debug/tuning';
-import { CameraPointerSource, MousePointerSource, type CursorState, type PointerSource } from './input/pointerSource';
+import { CameraPointerSource, MousePointerSource, type PenCursor, type PointerSource } from './input/pointerSource';
 import { INTENT_NONE, StrokeLog, downloadText } from './debug/strokeLog';
 import { StrokeRecorder, pathLength, smoothStroke, type Stroke } from './input/strokes';
 import { readStroke } from './recognizer/pipeline';
@@ -12,8 +12,9 @@ import { drawRecognitionLabel } from './view/labels';
 import { Game } from './game/game';
 import { GameView, fieldGeom } from './view/gameView';
 import { mountPanel } from './ui/panel';
-import { CAT_NAME } from './cat';
+import { catName, setActiveCat } from './cat';
 import { mountSettings } from './ui/settingsPanel';
+import { mountEndButton } from './ui/endButton';
 import { mountCalibration } from './ui/calibration';
 import { applyPersonal, countSamples, loadPersonal, savePersonal } from './recognizer/personal';
 import { loadPrefs } from './prefs';
@@ -22,7 +23,7 @@ import type { Delegate } from './tracking/protocol';
 import { TrackerClient, emptyTrackerStats } from './tracking/trackerClient';
 import { makeCoverMap, type CoverMap } from './view/coverMap';
 import { drawYarnBall } from './view/render';
-import { YARN_DUD, YARN_PINK, drawYarn } from './view/yarnTrail';
+import { YARN_DUD, drawYarn, penYarn } from './view/yarnTrail';
 
 // ---- tunables via URL: ?bench  ?delegate=cpu  ?trackw=640  ?hud=0  ?fake (synthetic camera)  ?mouse (skip camera)
 const params = new URLSearchParams(location.search);
@@ -50,6 +51,7 @@ const prefs = loadPrefs();
 const sfx = new Sfx();
 function applyPrefsNow(): void {
   sfx.enabled = prefs.sound;
+  setActiveCat(prefs.cat);
   document.documentElement.style.setProperty('--tint', String(prefs.tint));
 }
 applyPrefsNow();
@@ -108,7 +110,7 @@ const MOUSE_NOTE = ' You can draw with the mouse meanwhile: hold the button and 
 function cameraErrorText(err: CameraError): [string, string] {
   switch (err.kind) {
     case 'denied':
-      return ['Camera blocked', `${CAT_NAME} can’t see your hand because camera access was blocked. Allow the camera from the icon in the address bar, then reload.` + MOUSE_NOTE];
+      return ['Camera blocked', `${catName()} can’t see your hand because camera access was blocked. Allow the camera from the icon in the address bar, then reload.` + MOUSE_NOTE];
     case 'not-found':
       return ['No camera found', 'No webcam was detected. Plug one in (or enable the built-in one), then reload.' + MOUSE_NOTE];
     case 'in-use':
@@ -142,7 +144,16 @@ resize();
 const mouse = new MousePointerSource(canvas);
 let camera: CameraPointerSource | null = null;
 let active: PointerSource = mouse;
-const recorder = new StrokeRecorder(tuning.recorder);
+/** One stroke recorder per pen (camera co-op: one per hand in view; mouse: just pen 0). */
+const recorders = new Map<number, StrokeRecorder>();
+function recorderFor(pen: number): StrokeRecorder {
+  let r = recorders.get(pen);
+  if (!r) {
+    r = new StrokeRecorder(tuning.recorder);
+    recorders.set(pen, r);
+  }
+  return r;
+}
 const recognizer = new Recognizer(SHAPES, tuning.recognizer);
 const savedPersonal = loadPersonal();
 applyPersonal(recognizer, savedPersonal);
@@ -159,12 +170,13 @@ function setMode(kind: 'camera' | 'mouse'): void {
   if (kind === 'camera' && !camera) return;
   const next = kind === 'camera' ? camera! : mouse;
   if (next === active) return;
-  recorder.finish(performance.now(), 'switch'); // abandon a half-drawn stroke
+  for (const r of recorders.values()) r.finish(performance.now(), 'switch'); // abandon half-drawn strokes
+  recorders.clear();
   strokeLog.dropPending();
   active.reset();
   next.reset();
   active = next;
-  displayCursor = null;
+  displayCursors.clear();
   document.body.dataset.mode = kind;
   modeBtn.textContent = kind === 'camera' ? 'Drawing with: hand (M)' : 'Drawing with: mouse (M)';
 }
@@ -179,8 +191,9 @@ interface Shown {
   at: number;
   /** null for discarded taps. */
   res: Recognition | null;
-  /** Drawn pink: recognised, and in play it actually hit a threat. Otherwise grey. */
+  /** Drawn in its pen's colour: recognised, and in play it actually hit a threat. Otherwise grey. */
   good: boolean;
+  pen: number;
 }
 const shown: Shown[] = [];
 
@@ -197,6 +210,7 @@ const settings = mountSettings(settingsEl, prefs, {
   onChange: applyPrefsNow,
   onCalibrate: openCalibration,
   onClose: () => settingsBtn.focus({ preventScroll: true }),
+  onCatChange: () => panel.refresh(),
 });
 const calibration = mountCalibration(calibEl, standardRecognizer, {
   onSave: (set) => {
@@ -223,13 +237,15 @@ function openCalibration(): void {
 /** After calibration, bring back whichever card belongs on screen. */
 function restoreCardAfterOverlay(): void {
   if (game.phase === 'title') showTitle();
-  else if (game.phase === 'gameover') panel.showGameOver({ score: game.score, wave: game.wave, bestCombo: game.bestCombo });
+  else if (game.phase === 'gameover') panel.showGameOver({ score: game.score, wave: game.wave, bestCombo: game.bestCombo, difficulty: game.difficulty, quit: lastQuit });
   else if (paused) panel.showPaused();
 }
 
 settingsBtn.addEventListener('click', openSettings);
+const endBtn = mountEndButton(document.querySelector<HTMLButtonElement>('#end-btn')!, endGame);
 let paused = false;
 let gameOverAt = 0;
+let lastQuit = false;
 let panelShownAt = 0;
 const panel = mountPanel(panelEl, () => (paused ? setPaused(false) : startGame(performance.now())));
 
@@ -238,6 +254,7 @@ function startGame(now: number): void {
   shown.length = 0;
   gameView.reset();
   game.maxHearts = prefs.hearts;
+  game.difficulty = prefs.difficulty;
   gameView.handle(game.start(newSeed(), FIRST_WAVE), now, fieldGeom(viewW, viewH));
   panel.hide();
 }
@@ -250,6 +267,19 @@ function showTitle(): void {
 /** A circle drawn right as the card appears (e.g. the stroke that ended the game) shouldn't restart. */
 function canStartByDrawing(now: number): boolean {
   return panel.visible && now - panelShownAt > 600;
+}
+
+/** End the run on purpose (End game button, second click). Shows the score card right away. */
+function endGame(): void {
+  const now = performance.now();
+  const evs = game.end();
+  if (!evs.length) return;
+  paused = false;
+  panel.hide();
+  gameView.handle(evs, now, fieldGeom(viewW, viewH));
+  playEventSounds(sfx, evs, game.combo);
+  lastQuit = true;
+  gameOverAt = now - 800; // a short beat, then the card
 }
 
 function setPaused(p: boolean): void {
@@ -271,25 +301,28 @@ let lastStrokeInfo = '-';
 // Camera samples arrive at ~26 Hz; the screen refreshes at up to 144 Hz. The cursor eases
 // toward the newest filtered sample so it glides instead of stepping. Strokes use the
 // samples themselves, not this display-only easing.
-let displayCursor: CursorState | null = null;
+// One per pen (co-op: every hand in view has its own cursor).
+const displayCursors = new Map<number, PenCursor>();
 const EASE_MS = 22;
 
-function updateDisplayCursor(target: CursorState | null, dt: number): void {
-  if (!target) {
-    displayCursor = null;
-    return;
-  }
-  if (active.kind === 'mouse' || !displayCursor || Math.hypot(target.x - displayCursor.x, target.y - displayCursor.y) > 400) {
-    displayCursor = { ...target };
-    return;
-  }
+function updateDisplayCursors(targets: readonly PenCursor[], dt: number): void {
+  const live = new Set(targets.map((c) => c.pen));
+  for (const pen of displayCursors.keys()) if (!live.has(pen)) displayCursors.delete(pen);
   const k = 1 - Math.exp(-dt / EASE_MS);
-  displayCursor = {
-    x: displayCursor.x + (target.x - displayCursor.x) * k,
-    y: displayCursor.y + (target.y - displayCursor.y) * k,
-    down: target.down,
-    t: target.t,
-  };
+  for (const target of targets) {
+    const prev = displayCursors.get(target.pen);
+    if (active.kind === 'mouse' || !prev || Math.hypot(target.x - prev.x, target.y - prev.y) > 400) {
+      displayCursors.set(target.pen, { ...target });
+      continue;
+    }
+    displayCursors.set(target.pen, {
+      x: prev.x + (target.x - prev.x) * k,
+      y: prev.y + (target.y - prev.y) * k,
+      down: target.down,
+      t: target.t,
+      pen: target.pen,
+    });
+  }
 }
 
 // ---- render loop: never waits on tracking
@@ -312,14 +345,16 @@ function frame(now: number): void {
   const inactive = active === mouse ? camera : mouse;
   inactive?.drain();
   for (const s of active.drain()) {
-    strokeLog.sample(s);
-    const ev = recorder.push(s);
+    const pen = s.pen ?? 0;
+    // the dev stroke log records one stroke at a time: pen 0 (the solo player's) only
+    if (pen === 0) strokeLog.sample(s);
+    const ev = recorderFor(pen).push(s);
     if (!ev) continue;
     const kept = ev.type === 'stroke';
     const read = kept ? readStroke(recognizer, ev.stroke, tuning.recorder.smoothPasses) : null;
     const res = read?.result ?? null;
     const stroke = read?.stroke ?? ev.stroke;
-    strokeLog.commit(active.kind, ev.end, !kept, res);
+    if (pen === 0) strokeLog.commit(active.kind, ev.end, !kept, res);
     let good = kept && !!res?.accepted;
     if (calibration.active) {
       // Calibrating: every finished stroke is a calibration sample, never a game move.
@@ -337,7 +372,7 @@ function frame(now: number): void {
       const end = stroke.points[stroke.points.length - 1];
       gameView.rejected(end.x, end.y, now);
     }
-    shown.push({ stroke, kept, at: now, res, good });
+    shown.push({ stroke, kept, at: now, res, good, pen });
     if (res) {
       lastRecognition = res;
       if (BENCH) console.log('[shape]', JSON.stringify({ mode: active.kind, end: ev.end, accepted: res.accepted, top: res.top, runnerUp: res.runnerUp, ms: res.ms, points: stroke.points.length }));
@@ -349,14 +384,18 @@ function frame(now: number): void {
       strokesDiscarded++;
     }
   }
-  updateDisplayCursor(active.cursor(), dt);
+  updateDisplayCursors(active.cursors(), dt);
   const geom = fieldGeom(viewW, viewH);
   gameView.handle(gameEvents, now, geom);
   playEventSounds(sfx, gameEvents, game.combo);
   const over = gameEvents.find((e) => e.type === 'gameOver');
-  if (over) gameOverAt = now;
+  if (over) {
+    gameOverAt = now;
+    lastQuit = over.quit;
+  }
+  endBtn.update(game.phase === 'playing' || game.phase === 'intro');
   if (game.phase === 'gameover' && !panel.visible && now - gameOverAt > 1100) {
-    panel.showGameOver({ score: game.score, wave: game.wave, bestCombo: game.bestCombo });
+    panel.showGameOver({ score: game.score, wave: game.wave, bestCombo: game.bestCombo, difficulty: game.difficulty, quit: lastQuit });
     panelShownAt = now;
   }
 
@@ -372,13 +411,16 @@ function frame(now: number): void {
       continue;
     }
     const f = age / life;
-    drawYarn(ctx, s.stroke.points, s.good ? YARN_PINK : YARN_DUD, { alpha: 1 - f * f, widthScale: 1 - 0.3 * f });
+    drawYarn(ctx, s.stroke.points, s.good ? penYarn(s.pen) : YARN_DUD, { alpha: 1 - f * f, widthScale: 1 - 0.3 * f });
     // Recognition labels are a debugging aid; in play the game's own reactions say what happened.
     if (s.res && !hud.hidden) drawRecognitionLabel(ctx, s.stroke.points, s.res, 1 - f * f * f);
   }
-  const cur = recorder.current;
-  if (cur) drawYarn(ctx, smoothStroke(cur.points, tuning.recorder.smoothPasses), YARN_PINK, { head: displayCursor?.down ? displayCursor : null });
-  if (displayCursor) drawCursor(ctx, displayCursor, now);
+  for (const [pen, r] of recorders) {
+    const cur = r.current;
+    const head = displayCursors.get(pen);
+    if (cur) drawYarn(ctx, smoothStroke(cur.points, tuning.recorder.smoothPasses), penYarn(pen), { head: head?.down ? head : null });
+  }
+  for (const c of displayCursors.values()) drawCursor(ctx, c, now);
 
   renderStats.frame(now, performance.now() - t0);
 
@@ -394,7 +436,7 @@ function frame(now: number): void {
   }
 }
 
-function drawCursor(c: CanvasRenderingContext2D, p: CursorState, now: number): void {
+function drawCursor(c: CanvasRenderingContext2D, p: PenCursor, now: number): void {
   if (!p.down) {
     // Pen up: a soft dashed ring says "hovering, not drawing".
     c.save();
@@ -407,19 +449,22 @@ function drawCursor(c: CanvasRenderingContext2D, p: CursorState, now: number): v
     c.stroke();
     c.restore();
   }
-  drawYarnBall(c, p.x, p.y, p.down ? 11 : 14, now);
+  const yarn = penYarn(p.pen);
+  drawYarnBall(c, p.x, p.y, p.down ? 11 : 14, now, { body: yarn.body, dark: yarn.plyDark });
 }
 
 function hudLines(): string[] {
   const lines: string[] = [];
   if (camera && active === camera) {
     const d = camera.debug;
-    const ratio = Number.isFinite(d.ratio) ? d.ratio.toFixed(2) : '-';
-    lines.push(
-      `pen      ${d.down ? (d.releasing ? 'DOWN (lifting)' : 'DOWN') : 'up  '}   pinch ${ratio}  (down < ${tuning.pen.press.toFixed(2)}, up > ${tuning.pen.release.toFixed(2)})${d.hand ? '' : '  no hand'}`,
-    );
+    lines.push(`hands    ${d.hands} in view (max ${tuning.hands.maxHands})   pinch: down < ${tuning.pen.press.toFixed(2)}, up > ${tuning.pen.release.toFixed(2)}`);
+    if (!d.pens.length) lines.push('pen      up     no hand');
+    for (const p of d.pens) {
+      const ratio = Number.isFinite(p.ratio) ? p.ratio.toFixed(2) : '-';
+      lines.push(`pen ${p.pen}    ${p.down ? (p.releasing ? 'DOWN (lifting)' : 'DOWN') : 'up  '}   pinch ${ratio}${p.hand ? '' : '  no hand'}`);
+    }
   } else {
-    lines.push(`pen      ${displayCursor?.down ? 'DOWN' : 'up  '}   mouse${camera ? '' : ' (camera off)'}`);
+    lines.push(`pen      ${displayCursors.get(0)?.down ? 'DOWN' : 'up  '}   mouse${camera ? '' : ' (camera off)'}`);
   }
   lines.push(`strokes  ${strokesKept} kept, ${strokesDiscarded} taps ignored   last: ${lastStrokeInfo}`);
   const r = lastRecognition;
@@ -510,6 +555,7 @@ async function boot(): Promise<void> {
     delegate: DELEGATE,
     inputWidth: TRACK_W,
     loadTimeoutMs: 15000,
+    maxHands: Math.round(Math.min(4, Math.max(1, tuning.hands.maxHands))),
   });
   try {
     await tracker.start();
@@ -525,6 +571,7 @@ async function boot(): Promise<void> {
     () => ({ width: video.videoWidth, height: video.videoHeight }),
     tuning.filter,
     tuning.pen,
+    tuning.hands,
   );
   setMode('camera');
   hideStatus();

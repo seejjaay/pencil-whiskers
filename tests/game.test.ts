@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { Game, RULES, multiplierFor, type GameEvent, type PowerItem, type Threat } from '../src/game/game';
+import { Game, RULES, clearedCount, multiplierFor, type GameEvent, type PowerItem, type Threat } from '../src/game/game';
 import { POWERS, POWER_RULES, powerDef, type PowerKind } from '../src/game/powerups';
 import { createRng } from '../src/game/rng';
-import { BOSS_EVERY, SHAPE_UNLOCKS, THREAT_KINDS, isBossWave, waveSpec } from '../src/game/waves';
+import { BOSS_EVERY, DIFFICULTIES, SHAPE_UNLOCKS, THREAT_KINDS, isBossWave, waveSpec } from '../src/game/waves';
 import { SHAPES, roleOf } from '../src/recognizer/shapes';
 import { ENTITIES, entitiesFor } from '../src/game/entities';
 import { playBot, type BotSkill } from './helpers/bot';
@@ -19,7 +19,7 @@ function playing(seed = 1): Game {
 
 let nextTestId = 1000;
 function threat(over: Partial<Threat> & { symbols: string[] }): Threat {
-  return { id: nextTestId++, kind: 'vacuum', x: 0.5, y: 0.2, speed: 0.1, cleared: 0, spawnedAt: 0, boss: false, ...over };
+  return { id: nextTestId++, kind: 'vacuum', x: 0.5, y: 0.2, speed: 0.1, done: over.symbols.map(() => false), spawnedAt: 0, boss: false, ...over };
 }
 
 const types = (evs: GameEvent[]) => evs.map((e) => e.type);
@@ -61,6 +61,28 @@ describe('wave table', () => {
       expect(b.maxOnScreen).toBeGreaterThanOrEqual(a.maxOnScreen);
       expect(b.shapes.length).toBeGreaterThanOrEqual(a.shapes.length);
     }
+  });
+
+  it('easy is the default curve; medium and hard are never easier than the level below, wave by wave', () => {
+    for (let n = 1; n <= 25; n++) {
+      expect(waveSpec(n, 'easy')).toEqual(waveSpec(n));
+      for (let d = 1; d < DIFFICULTIES.length; d++) {
+        const a = waveSpec(n, DIFFICULTIES[d - 1]);
+        const b = waveSpec(n, DIFFICULTIES[d]);
+        expect(b.speed).toBeGreaterThan(a.speed);
+        expect(b.spawnEveryMs).toBeLessThanOrEqual(a.spawnEveryMs);
+        expect(b.threatCount).toBeGreaterThanOrEqual(a.threatCount);
+        expect(b.maxOnScreen).toBeGreaterThanOrEqual(a.maxOnScreen);
+        expect(b.seqChance).toBeGreaterThanOrEqual(a.seqChance);
+        // the learning curve is shared: same shapes and threats unlock on the same wave
+        expect(b.shapes).toEqual(a.shapes);
+        expect(b.kinds).toEqual(a.kinds);
+      }
+    }
+  });
+
+  it('every difficulty still gives a camera stroke time on wave 1 (a threat takes 8+ s to arrive)', () => {
+    for (const d of DIFFICULTIES) expect(1 / waveSpec(1, d).speed).toBeGreaterThanOrEqual(8);
   });
 
   it('teaches shapes gradually: lines first, then circle, V, triangle; sequences from wave 3', () => {
@@ -130,26 +152,26 @@ describe('game flow', () => {
     g.threats = [threat({ symbols: ['hline'], y: 0.99, speed: 0.2 }), threat({ symbols: ['vline'], y: 0.5 })];
     const evs = g.step(500);
     expect(evs.filter((e) => e.type === 'heartLost')).toHaveLength(1);
-    expect(evs[evs.length - 1]).toMatchObject({ type: 'gameOver', wave: 1 });
+    expect(evs[evs.length - 1]).toMatchObject({ type: 'gameOver', wave: 1, quit: false });
     expect(g.phase).toBe('gameover');
     expect(g.step(10_000)).toEqual([]);
     expect(g.submit('hline')).toEqual([]);
   });
 
-  it('one shape hits EVERY threat whose next shape matches, most urgent first', () => {
+  it('one shape hits EVERY threat still waiting for it, wherever it sits in the bubble, most urgent first', () => {
     const g = playing();
     const far = threat({ symbols: ['circle'], y: 0.2 });
     const near = threat({ symbols: ['circle'], y: 0.7 });
     const seq = threat({ symbols: ['circle', 'v'], y: 0.4 });
-    const later = threat({ symbols: ['v', 'circle'], y: 0.6 }); // contains circle, but not next
+    const later = threat({ symbols: ['v', 'circle'], y: 0.6 }); // circle is second: still unlocked
     const other = threat({ symbols: ['hline'], y: 0.9 });
     g.threats = [far, near, seq, later, other];
     const evs = g.submit('circle');
     const struck = evs.filter((e) => e.type === 'defeat' || e.type === 'hit').map((e) => (e as { threat: Threat }).threat.id);
-    expect(struck).toEqual([near.id, seq.id, far.id]);
-    expect(evs).toContainEqual({ type: 'multiHit', count: 3 });
-    expect(seq.cleared).toBe(1);
-    expect(later.cleared).toBe(0);
+    expect(struck).toEqual([near.id, later.id, seq.id, far.id]);
+    expect(evs).toContainEqual({ type: 'multiHit', count: 4 });
+    expect(seq.done).toEqual([true, false]);
+    expect(later.done).toEqual([false, true]);
     expect(g.threats.map((t) => t.id).sort()).toEqual([seq.id, later.id, other.id].sort());
   });
 
@@ -161,16 +183,16 @@ describe('game flow', () => {
     expect(g.score).toBe(2 * (RULES.symbolPoints + RULES.defeatBonusPerSymbol));
   });
 
-  it('sequence threats need every symbol in order; partial hits knock them back', () => {
+  it('sequence threats need every symbol, in any order; partial hits knock them back', () => {
     const g = playing();
     const seq = threat({ symbols: ['v', 'circle', 'hline'], y: 0.5 });
     g.threats = [seq];
-    expect(types(g.submit('circle'))).toEqual(['miss']); // not its NEXT symbol
-    expect(types(g.submit('v'))).toEqual(['combo', 'hit']);
-    expect(seq.cleared).toBe(1);
+    expect(types(g.submit('hline'))).toEqual(['combo', 'hit']); // the last one first is fine
+    expect(seq.done).toEqual([false, false, true]);
     expect(seq.y).toBeCloseTo(0.5 - RULES.knockback);
+    expect(types(g.submit('hline'))).toEqual(['miss', 'combo']); // already drawn: a miss (streak resets)
     g.submit('circle');
-    expect(types(g.submit('hline'))).toEqual(['combo', 'defeat']);
+    expect(types(g.submit('v'))).toEqual(['combo', 'defeat']);
     expect(g.threats).toHaveLength(0);
   });
 
@@ -234,7 +256,21 @@ describe('game flow', () => {
     g.threats = [threat({ symbols: ['hline'], y: 0.99 })];
     g.step(500);
     expect(g.hearts).toBe(0);
-    expect(g.phase).toBe('over');
+    expect(g.phase).toBe('gameover');
+  });
+
+  it('end() finishes a run on purpose: keeps the score, flags quit, and does nothing outside a run', () => {
+    const g = new Game(1);
+    expect(g.end()).toEqual([]);
+    g.start(1);
+    g.phase = 'playing';
+    g.score = 420;
+    g.threats = [threat({ symbols: ['hline'], y: 0.5 })];
+    const evs = g.end();
+    expect(evs).toEqual([{ type: 'gameOver', score: 420, wave: g.wave, bestCombo: g.bestCombo, quit: true }]);
+    expect(g.phase).toBe('gameover');
+    expect(g.threats).toEqual([]);
+    expect(g.end()).toEqual([]);
   });
 });
 
@@ -418,7 +454,7 @@ describe('power-ups', () => {
     g.inventory = ['erase'];
     const evs = g.submit(powerDef('erase').useShape);
     expect(evs.filter((e) => e.type === 'defeat')).toHaveLength(2);
-    expect(boss.cleared).toBe(POWER_RULES.eraseBossShapes);
+    expect(clearedCount(boss)).toBe(POWER_RULES.eraseBossShapes);
     expect(g.threats).toEqual([boss]);
     expect(g.inventory).toEqual([]);
   });

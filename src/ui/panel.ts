@@ -1,4 +1,4 @@
-import { CAT_NAME } from '../cat';
+import { OWNER_NAME, catName } from '../cat';
 /**
  * The title / game-over / pause card. DOM rather than canvas so text is crisp and the button
  * is a real, focusable control (Enter / Space work). The card never blocks drawing: only its
@@ -6,8 +6,10 @@ import { CAT_NAME } from '../cat';
  */
 export interface PanelApi {
   showTitle(): void;
-  showGameOver(result: { score: number; wave: number; bestCombo: number }): void;
+  showGameOver(result: { score: number; wave: number; bestCombo: number; difficulty: string; quit: boolean }): void;
   showPaused(): void;
+  /** Re-renders the card on screen (its text names the cat), without moving focus. */
+  refresh(): void;
   hide(): void;
   readonly visible: boolean;
 }
@@ -27,6 +29,8 @@ export function mountPanel(root: HTMLElement, onPrimary: () => void): PanelApi {
   root.append(title, lead, stats, button, hint);
   button.addEventListener('click', onPrimary);
 
+  let last: (() => void) | null = null;
+  let focus = true;
   const show = (t: string, l: string, s: string, b: string, h: string) => {
     title.textContent = t;
     lead.textContent = l;
@@ -35,27 +39,37 @@ export function mountPanel(root: HTMLElement, onPrimary: () => void): PanelApi {
     button.textContent = b;
     hint.textContent = h;
     root.hidden = false;
-    button.focus({ preventScroll: true });
+    if (focus) button.focus({ preventScroll: true });
+  };
+  const remember = (render: () => void) => {
+    last = render;
+    render();
   };
 
   return {
     showTitle: () =>
-      show(
+      remember(() => show(
         'Pencil Whiskers',
-        `${CAT_NAME} is napping. Household threats are creeping in, each thinking of a shape. Draw that shape in the air to send them packing.`,
+        `${catName()} is napping on ${OWNER_NAME}’s lap. Household threats are creeping in, each thinking of a shape. Draw that shape in the air to send them packing.`,
         '',
         'Start',
         'Pinch thumb and finger to draw (or hold the mouse button). Draw a circle to start.',
-      ),
+      )),
     showGameOver: (r) =>
-      show(
-        `${CAT_NAME} woke up!`,
-        'Too many threats got through. A nap is never truly over, though.',
-        `Score ${r.score.toLocaleString()} · wave ${r.wave} · best purr streak ${r.bestCombo}`,
+      remember(() => show(
+        r.quit ? 'Nap’s over' : `${catName()} woke up!`,
+        r.quit ? `You ended the game. ${catName()} slept through it all.` : 'Too many threats got through. A nap is never truly over, though.',
+        `Score ${r.score.toLocaleString()} · wave ${r.wave} (${r.difficulty}) · best purr streak ${r.bestCombo}`,
         'Play again',
         'Or draw a circle to play again.',
-      ),
-    showPaused: () => show('Paused', `${CAT_NAME} is still asleep.`, '', 'Resume', 'P to pause or resume.'),
+      )),
+    showPaused: () => remember(() => show('Paused', `${catName()} is still asleep.`, '', 'Resume', 'P to pause or resume.')),
+    refresh: () => {
+      if (root.hidden || !last) return;
+      focus = false;
+      last();
+      focus = true;
+    },
     hide: () => {
       root.hidden = true;
     },

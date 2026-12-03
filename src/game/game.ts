@@ -6,7 +6,7 @@
 import { createRng, type Rng } from './rng';
 import { BOSS_ID, speedOf } from './entities';
 import { POWERS, POWER_RULES, powerByShape, powerDef, type PowerKind } from './powerups';
-import { newShapesIn, waveSpec, type ThreatKind, type WaveSpec } from './waves';
+import { newShapesIn, waveSpec, type Difficulty, type ThreatKind, type WaveSpec } from './waves';
 
 export type Phase = 'title' | 'intro' | 'playing' | 'gameover';
 
@@ -19,10 +19,10 @@ export interface Threat {
   y: number;
   /** Playfield heights per second. */
   readonly speed: number;
-  /** Shape ids to draw, in order. */
+  /** Shape ids to draw, in any order. */
   readonly symbols: readonly string[];
-  /** How many of `symbols` are already drawn. */
-  cleared: number;
+  /** Which of `symbols` are already drawn (same length as `symbols`). */
+  done: boolean[];
   /** Game time it appeared (ms). */
   readonly spawnedAt: number;
   /** The boss of a boss wave: long sequence, costs more hearts, pays more. */
@@ -55,7 +55,8 @@ export type GameEvent =
   | { type: 'escape'; threat: ThreatSnapshot }
   | { type: 'heartLost'; hearts: number; lost: number }
   | { type: 'waveClear'; wave: number; bonus: number }
-  | { type: 'gameOver'; score: number; wave: number; bestCombo: number }
+  /** quit: the player ended the run (End game button) rather than running out of hearts. */
+  | { type: 'gameOver'; score: number; wave: number; bestCombo: number; quit: boolean }
   | { type: 'powerSpawn'; item: ItemSnapshot }
   | { type: 'powerCollect'; item: ItemSnapshot; first: boolean }
   | { type: 'powerFull'; item: ItemSnapshot; bonus: number }
@@ -98,6 +99,13 @@ export interface GameStats {
 }
 
 const snap = <T extends object>(t: T): Readonly<T> => ({ ...t });
+const snapThreat = (t: Threat): Readonly<Threat> => ({ ...t, done: [...t.done] });
+
+/** How many of a threat's symbols are already drawn. */
+export const clearedCount = (t: Pick<Threat, 'done'>): number => t.done.filter(Boolean).length;
+
+/** Index of the first symbol still to draw that is `shape` (any order), or -1. */
+const openIndex = (t: Threat, shape: string): number => t.symbols.findIndex((s, i) => s === shape && !t.done[i]);
 const byUrgency = (a: Threat, b: Threat) => b.y - a.y || a.id - b.id;
 
 export class Game {
@@ -115,6 +123,8 @@ export class Game {
   barrierUntil = 0;
   /** Lives per run; set from player prefs before start(). */
   maxHearts: number = RULES.hearts;
+  /** Bends the wave curve (see waves.ts); set from player prefs before start(). */
+  difficulty: Difficulty = 'easy';
   hearts: number = RULES.hearts;
   score = 0;
   combo = 0;
@@ -148,6 +158,22 @@ export class Game {
   }
 
   /** Starts (or restarts) a run, optionally at a later wave (debug / practice). */
+  /** Ends the run now, keeping the score (the End game button). No-op outside a run. */
+  end(): GameEvent[] {
+    const events: GameEvent[] = [];
+    if (this.phase === 'playing' || this.phase === 'intro') this.finish(events, true);
+    return events;
+  }
+
+  private finish(events: GameEvent[], quit: boolean): void {
+    this.phase = 'gameover';
+    this.threats = [];
+    this.items = [];
+    this.slowUntil = 0;
+    this.barrierUntil = 0;
+    events.push({ type: 'gameOver', score: this.score, wave: this.wave, bestCombo: this.bestCombo, quit });
+  }
+
   start(seed: number = this.seed, firstWave = 1): GameEvent[] {
     this.seed = seed;
     this.rng = createRng(seed);
@@ -197,7 +223,8 @@ export class Game {
     const power = powerByShape(shape);
     if (power) return this.usePower(power.kind);
 
-    const targets = this.threats.filter((t) => t.symbols[t.cleared] === shape).sort(byUrgency);
+    // any undrawn symbol counts: a multi-shape threat can be cleared in any order
+    const targets = this.threats.filter((t) => openIndex(t, shape) >= 0).sort(byUrgency);
     const pickups = this.items.filter((it) => it.symbol === shape);
     if (targets.length === 0 && pickups.length === 0) {
       this.stats.wrong++;
@@ -210,7 +237,7 @@ export class Game {
     this.bestCombo = Math.max(this.bestCombo, this.combo);
     const mult = this.multiplier;
     events.push({ type: 'combo', combo: this.combo, multiplier: mult });
-    for (const target of targets) this.hit(target, 1, mult, events);
+    for (const target of targets) this.hit(target, [openIndex(target, shape)], mult, events);
     if (targets.length > 1) events.push({ type: 'multiHit', count: targets.length });
     for (const item of pickups) this.collect(item, events);
     return events;
@@ -240,7 +267,8 @@ export class Game {
       case 'erase': {
         const mult = this.multiplier;
         for (const t of [...this.threats].sort(byUrgency)) {
-          this.hit(t, t.boss ? POWER_RULES.eraseBossShapes : t.symbols.length - t.cleared, mult, events);
+          const open = t.symbols.map((_, i) => i).filter((i) => !t.done[i]);
+          this.hit(t, t.boss ? open.slice(0, POWER_RULES.eraseBossShapes) : open, mult, events);
         }
         break;
       }
@@ -248,18 +276,23 @@ export class Game {
     return events;
   }
 
-  /** Clears `count` symbols of a threat (defeating it when none are left) and scores them. */
-  private hit(target: Threat, count: number, mult: number, events: GameEvent[]): void {
-    target.cleared = Math.min(target.symbols.length, target.cleared + count);
+  /** Clears these symbols of a threat (defeating it when none are left) and scores them. */
+  private hit(target: Threat, indexes: readonly number[], mult: number, events: GameEvent[]): void {
+    let count = 0;
+    for (const i of indexes) {
+      if (i < 0 || target.done[i]) continue;
+      target.done[i] = true;
+      count++;
+    }
     let points = RULES.symbolPoints * mult * count;
-    if (target.cleared >= target.symbols.length) {
+    if (target.done.every(Boolean)) {
       points += RULES.defeatBonusPerSymbol * target.symbols.length * mult * (target.boss ? RULES.bossBonusFactor : 1);
       this.threats = this.threats.filter((t) => t !== target);
       this.stats.defeated++;
-      events.push({ type: 'defeat', threat: snap(target), points });
+      events.push({ type: 'defeat', threat: snapThreat(target), points });
     } else {
       target.y = Math.max(0, target.y - (target.boss ? RULES.bossKnockback : RULES.knockback));
-      events.push({ type: 'hit', threat: snap(target), points });
+      events.push({ type: 'hit', threat: snapThreat(target), points });
     }
     this.score += points;
   }
@@ -330,12 +363,7 @@ export class Game {
         events.push({ type: 'escape', threat: snap(t) }, { type: 'heartLost', hearts: this.hearts, lost: before - this.hearts });
         this.breakCombo(events);
         if (this.hearts === 0) {
-          this.phase = 'gameover';
-          this.threats = [];
-          this.items = [];
-          this.slowUntil = 0;
-          this.barrierUntil = 0;
-          events.push({ type: 'gameOver', score: this.score, wave: this.wave, bestCombo: this.bestCombo });
+          this.finish(events, false);
           return;
         }
       }
@@ -351,7 +379,7 @@ export class Game {
 
   private beginWave(n: number, events: GameEvent[]): void {
     this.wave = n;
-    this.spec = waveSpec(n);
+    this.spec = waveSpec(n, this.difficulty);
     this.spawned = 0;
     this.phase = 'intro';
     this.introEndsAt = this.time + RULES.introMs;
@@ -373,7 +401,7 @@ export class Game {
     const spec = this.spec;
     if (spec.boss && this.spawned === 0) return this.spawnBoss(spec.boss.symbols, spec.boss.speed);
     const length = this.rng.chance(spec.seqChance) ? this.rng.int(2, spec.seqMax) : 1;
-    const wantedNow = new Set(this.threats.map((t) => t.symbols[t.cleared]));
+    const wantedNow = new Set(this.threats.flatMap((t) => t.symbols.filter((_, i) => !t.done[i])));
     const symbols: string[] = [];
     for (let i = 0; i < length; i++) {
       let s = this.rng.pick(spec.shapes);
@@ -396,7 +424,7 @@ export class Game {
       y: 0,
       speed: spec.speed * speedOf(kind) * this.rng.range(0.9, 1.1),
       symbols,
-      cleared: 0,
+      done: symbols.map(() => false),
       spawnedAt: this.time,
       boss: false,
     };
@@ -413,7 +441,7 @@ export class Game {
       for (let tries = 0; tries < 6 && s === symbols[i - 1]; tries++) s = this.rng.pick(this.spec.shapes);
       symbols.push(s);
     }
-    const boss: Threat = { id: this.nextId++, kind: BOSS_ID, x: 0.5, y: 0, speed, symbols, cleared: 0, spawnedAt: this.time, boss: true };
+    const boss: Threat = { id: this.nextId++, kind: BOSS_ID, x: 0.5, y: 0, speed, symbols, done: symbols.map(() => false), spawnedAt: this.time, boss: true };
     this.threats.push(boss);
     this.spawned++;
     return boss;

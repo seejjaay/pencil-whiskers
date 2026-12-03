@@ -20,6 +20,8 @@ export interface PointerSample extends StrokePoint {
   ratio?: number;
   /** On a pen-up sample: why the stroke ended. */
   end?: StrokeEnd;
+  /** Which pen (camera: one per hand in view; mouse and absent: 0). */
+  pen?: number;
 }
 
 export interface RecorderParams {

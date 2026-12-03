@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Pencil Whiskers</title>
-    <meta name="description" content="Draw shapes in the air with your fingertip to protect Thomas the napping cat. Runs entirely in your browser; your camera never leaves your device." />
+    <meta name="description" content="Draw shapes in the air with your fingertip to protect Bailey the cat, napping on Antha’s lap. Runs entirely in your browser; your camera never leaves your device." />
     <meta name="theme-color" content="#fbe9ef" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='26' fill='%23f39bbb' stroke='%235b3b4a' stroke-width='5'/%3E%3Cpath d='M14 26c10 4 26 4 36 0M12 38c12 5 28 5 40 0M26 8c-6 16-6 32 0 48M40 8c5 16 5 32 0 48' fill='none' stroke='%23d36f98' stroke-width='3'/%3E%3C/svg%3E" />
     <style>
@@ -125,7 +125,10 @@
         box-shadow: 0 5px 0 rgba(91, 59, 74, 0.3);
       }
       #panel button:hover { background: #f7b1ca; }
-      #settings-btn {
+      button#end-btn { bottom: 96px; }
+      #end-btn[hidden] { display: none; }
+      #end-btn.confirm { background: #ffd0dc; border-color: #c2455f; color: #c2455f; }
+      #settings-btn, #end-btn {
         position: fixed;
         left: 12px;
         bottom: 54px;
@@ -140,7 +143,7 @@
         line-height: 1;
         cursor: pointer;
       }
-      #settings-btn:focus-visible, #settings button:focus-visible, #calib button:focus-visible, #settings input:focus-visible {
+      #end-btn:focus-visible, #settings-btn:focus-visible, #settings button:focus-visible, #calib button:focus-visible, #settings input:focus-visible {
         outline: 3px solid #8fb8ff;
         outline-offset: 2px;
       }
@@ -181,6 +184,18 @@
       #settings button.primary, #calib button.primary { background: #f39bbb; }
       #settings .tint { display: grid; gap: 4px; font-weight: 700; font-size: 15px; }
       #settings .tint input { accent-color: #d36f98; }
+      #settings { max-height: calc(100vh - 32px); overflow-y: auto; }
+      #settings .cats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 4px; }
+      #settings button.cat {
+        display: grid; justify-items: center; gap: 2px;
+        padding: 6px 6px 8px; border-radius: 18px; line-height: 1.15;
+      }
+      #settings button.cat canvas { width: 112px; height: 76px; }
+      #settings button.cat small { font-weight: 600; font-size: 12px; opacity: 0.75; }
+      #settings .levels { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+      #settings .levels button { padding: 8px 6px; }
+      #settings .levels button[aria-pressed='true'] { background: #ffe3ee; box-shadow: inset 0 0 0 3px #f39bbb; }
+      #settings button.cat[aria-pressed='true'] { background: #ffe3ee; box-shadow: inset 0 0 0 3px #f39bbb; }
       #calib {
         top: 16px;
         width: min(520px, calc(100vw - 32px));
@@ -256,6 +271,7 @@
     <div id="tuning" hidden></div>
     <div id="toast" role="status" aria-live="polite" hidden></div>
     <div id="panel" role="dialog" aria-modal="false" aria-labelledby="panel-title" hidden></div>
+    <button id="end-btn" type="button" hidden>End game</button>
     <button id="settings-btn" type="button">Settings</button>
     <div id="settings" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden></div>
     <div id="calib" role="dialog" aria-modal="false" aria-labelledby="calib-title" hidden></div>

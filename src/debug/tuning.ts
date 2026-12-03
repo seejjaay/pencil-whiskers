@@ -23,6 +23,8 @@ const SLIDERS: Slider[] = [
   { group: 'recorder', key: 'minPathPx', label: 'stroke: ignore taps under (px)', min: 0, max: 80, step: 2 },
   { group: 'recognizer', key: 'minScore', label: 'shapes: accept score above', min: 0.5, max: 0.98, step: 0.01 },
   { group: 'recognizer', key: 'cornerPenalty', label: 'shapes: corner strictness', min: 0, max: 0.4, step: 0.01 },
+  { group: 'hands', key: 'maxHands', label: 'hands: most at once (reload)', min: 1, max: 4, step: 1 },
+  { group: 'hands', key: 'gate', label: 'hands: same-hand reach (palms)', min: 0.5, max: 4, step: 0.1 },
 ];
 
 /** Dev panel (toggle with T). Edits the shared Tuning objects in place and persists them. */

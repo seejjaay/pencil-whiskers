@@ -21,6 +21,16 @@ export const YARN_PINK: YarnStyle = {
   width: 9,
 };
 
+/** Co-op: each hand's pen has its own yarn. Pen 0 (solo play) is the original pink. */
+export const PEN_YARNS: readonly YarnStyle[] = [
+  YARN_PINK,
+  { body: '#8fc3f2', plyLight: '#d6ebfc', plyDark: '#5a93c9', outline: '#5b3b4a', width: 9 },
+  { body: '#8fd9b6', plyLight: '#d5f3e5', plyDark: '#57ad86', outline: '#5b3b4a', width: 9 },
+  { body: '#f5cf6b', plyLight: '#fcedc4', plyDark: '#c99c32', outline: '#5b3b4a', width: 9 },
+];
+
+export const penYarn = (pen: number): YarnStyle => PEN_YARNS[((pen % PEN_YARNS.length) + PEN_YARNS.length) % PEN_YARNS.length];
+
 export const YARN_DUD: YarnStyle = {
   body: '#cbbfc6',
   plyLight: '#ebe3e7',

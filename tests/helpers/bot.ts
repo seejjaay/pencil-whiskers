@@ -47,7 +47,7 @@ export function playBot(seed: number, skill: BotSkill | null, opts: { maxWave?: 
       else if (lowest && lowest.y > 0.72 && has('slow') && !g.slowActive) shape = powerDef('slow').useShape;
       // Grab a falling power-up when nothing is urgent.
       else if (g.items.length && (!lowest || lowest.y < 0.55)) shape = g.items[0].symbol;
-      else if (lowest) shape = lowest.symbols[lowest.cleared];
+      else if (lowest) shape = lowest.symbols.find((_, i) => !lowest.done[i]) ?? null;
       if (shape === null) continue;
       pending = { at: g.time + skill.strokeMs, shape: r.chance(skill.accuracy) ? shape : null };
     }
