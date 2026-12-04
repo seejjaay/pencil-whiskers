@@ -5,18 +5,17 @@
  * him while he naps, jolting with her hands up when he's startled, beaming when he pounces.
  *
  * Drawn in the cat's units (Bailey's body centre at 0,0), so the two always line up.
- * Back layer (behind Bailey): armchair (x ±118, y -125..200, runs off the bottom of the screen),
- * torso, lap, arms, hair, face. Front layer: her hands, her "!".
+ * Back layer (behind Bailey): torso, lap, arms, hair, face. Front layer: her hands, her "!".
  *
  * Slots (cat units):
  *   head + hair   x ±64, y -198..-84        torso  x ±64, y -98..10 (mostly behind Bailey)
- *   lap           x ±88, y -6..86 (waistband x ±50 behind Bailey, knees out to the sides)
+ *   lap           x ±88, y -6..220 (the skirt runs past the bottom of the screen so she's anchored) (waistband x ±50 behind Bailey, knees out to the sides)
  *   arms resting  elbows x ±100, y -24; hands on Bailey's flanks: left x -103..-77, y 18..38,
  *                 right x 84..108, y -10..10 (clear of his whiskers ≤ 81 and tail ≥ y 17)
  *   arms raised   hands beside her hair, x ±(72..96), y -182..-158
  *   her "!"       x ≈ -124, y ≈ -180
  */
-import { BLUSH, INK, circle, ellipse, line, outlined, roundRect } from './draw';
+import { BLUSH, INK, circle, ellipse, line, outlined } from './draw';
 import type { Mood } from './cat';
 
 export interface OwnerPose {
@@ -37,9 +36,6 @@ const SKIRT_SHINE = '#f0f1f6';
 const PEARL = '#fffaf0';
 const MOUTH = '#c2455f';
 const FOLD = 'rgba(91,59,74,0.28)';
-const CHAIR = '#a9c2b2';
-const CHAIR_LIGHT = '#c0d6c8';
-const CHAIR_DARK = '#8fae9d';
 
 const HEAD_Y = -146;
 
@@ -79,7 +75,6 @@ function arm(side: -1 | 1, up: number): { shoulder: Pt; elbow: Pt; hand: Pt } {
 
 export function drawOwnerBack(ctx: CanvasRenderingContext2D, p: OwnerPose): void {
   const r = rig(p);
-  drawChair(ctx);
   drawLap(ctx);
   ctx.save();
   ctx.translate(0, -r.hop);
@@ -117,38 +112,17 @@ export function drawOwnerFront(ctx: CanvasRenderingContext2D, p: OwnerPose): voi
   ctx.restore();
 }
 
-/**
- * An armchair seen from the front so she's sitting on something: backrest behind her, armrests
- * either side of the lap, and a seat block that runs past the bottom of the screen (the figure
- * sits ~80px above the edge, so it reads as grounded at any scale). Doesn't hop when she jolts.
- */
-function drawChair(ctx: CanvasRenderingContext2D): void {
-  roundRect(ctx, 0, -30, 192, 190, 46);
-  outlined(ctx, CHAIR, 4);
-  roundRect(ctx, 0, -40, 148, 150, 32);
-  outlined(ctx, CHAIR_LIGHT, 3);
-  for (const s of [-1, 1]) {
-    roundRect(ctx, s * 104, 36, 34, 120, 17);
-    outlined(ctx, CHAIR, 4);
-  }
-  roundRect(ctx, 0, 124, 236, 150, 22);
-  outlined(ctx, CHAIR_DARK, 4);
-  // seat cushion lip just under her hem
-  ctx.beginPath();
-  ctx.moveTo(-108, 100);
-  ctx.lineTo(108, 100);
-  line(ctx, 3, FOLD);
-}
-
 function drawLap(ctx: CanvasRenderingContext2D): void {
   // a silver satin skirt across her knees: Bailey's bed
   ctx.beginPath();
-  ctx.moveTo(-86, 86);
+  ctx.moveTo(-92, 220);
+  ctx.lineTo(-86, 86);
   ctx.bezierCurveTo(-91, 38, -80, 22, -62, 24);
   ctx.quadraticCurveTo(-54, 20, -50, -2);
   ctx.quadraticCurveTo(0, -8, 50, -2);
   ctx.quadraticCurveTo(54, 20, 62, 24);
   ctx.bezierCurveTo(80, 22, 91, 38, 86, 86);
+  ctx.lineTo(92, 220);
   ctx.closePath();
   outlined(ctx, SKIRT, 4);
   ctx.beginPath();
@@ -162,6 +136,12 @@ function drawLap(ctx: CanvasRenderingContext2D): void {
   ctx.quadraticCurveTo(-36, 68, -46, 80);
   ctx.moveTo(44, 54);
   ctx.quadraticCurveTo(32, 70, 42, 82);
+  ctx.moveTo(-52, 52);
+  ctx.quadraticCurveTo(-36, 68, -46, 80);
+  ctx.quadraticCurveTo(-56, 130, -44, 220);
+  ctx.moveTo(44, 54);
+  ctx.quadraticCurveTo(32, 70, 42, 82);
+  ctx.quadraticCurveTo(52, 130, 40, 220);
   line(ctx, 2.5, FOLD);
 }
 
