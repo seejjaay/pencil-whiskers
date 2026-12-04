@@ -9,7 +9,7 @@
  *
  * Slots (cat units):
  *   head + hair   x ±64, y -198..-84        torso  x ±64, y -98..10 (mostly behind Bailey)
- *   lap           x ±130, y -6..110 (waistband x ±50 behind Bailey, knees out to the sides)
+ *   lap           x ±88, y -6..86 (waistband x ±50 behind Bailey, knees out to the sides)
  *   arms resting  elbows x ±100, y -24; hands on Bailey's flanks: left x -103..-77, y 18..38,
  *                 right x 84..108, y -10..10 (clear of his whiskers ≤ 81 and tail ≥ y 17)
  *   arms raised   hands beside her hair, x ±(72..96), y -182..-158
@@ -46,7 +46,7 @@ const SHOULDER: Pt = [58, -84];
 const ELBOW_REST: Pt = [100, -24];
 const ELBOW_UP: Pt = [108, -122];
 const HAND_UP: Pt = [84, -170];
-const HAND_REST_L: Pt = [-90, 28];
+const HAND_REST_L: Pt = [-80, 28];
 const HAND_REST_R: Pt = [96, 0];
 
 interface Rig {
@@ -115,25 +115,25 @@ export function drawOwnerFront(ctx: CanvasRenderingContext2D, p: OwnerPose): voi
 function drawLap(ctx: CanvasRenderingContext2D): void {
   // a silver satin skirt across her knees: Bailey's bed
   ctx.beginPath();
-  ctx.moveTo(-130, 110);
-  ctx.bezierCurveTo(-138, 40, -112, 22, -74, 24);
-  ctx.quadraticCurveTo(-56, 20, -50, -2);
+  ctx.moveTo(-86, 86);
+  ctx.bezierCurveTo(-91, 38, -80, 22, -62, 24);
+  ctx.quadraticCurveTo(-54, 20, -50, -2);
   ctx.quadraticCurveTo(0, -8, 50, -2);
-  ctx.quadraticCurveTo(56, 20, 74, 24);
-  ctx.bezierCurveTo(112, 22, 138, 40, 130, 110);
+  ctx.quadraticCurveTo(54, 20, 62, 24);
+  ctx.bezierCurveTo(80, 22, 91, 38, 86, 86);
   ctx.closePath();
   outlined(ctx, SKIRT, 4);
   ctx.beginPath();
-  ctx.moveTo(-112, 66);
-  ctx.quadraticCurveTo(-100, 40, -74, 38);
-  ctx.moveTo(84, 44);
-  ctx.quadraticCurveTo(108, 46, 116, 70);
+  ctx.moveTo(-74, 58);
+  ctx.quadraticCurveTo(-68, 42, -58, 38);
+  ctx.moveTo(64, 42);
+  ctx.quadraticCurveTo(76, 44, 78, 62);
   line(ctx, 5, SKIRT_SHINE);
   ctx.beginPath();
-  ctx.moveTo(-60, 56);
-  ctx.quadraticCurveTo(-40, 76, -54, 100);
-  ctx.moveTo(52, 60);
-  ctx.quadraticCurveTo(36, 82, 50, 104);
+  ctx.moveTo(-52, 52);
+  ctx.quadraticCurveTo(-36, 68, -46, 80);
+  ctx.moveTo(44, 54);
+  ctx.quadraticCurveTo(32, 70, 42, 82);
   line(ctx, 2.5, FOLD);
 }
 
@@ -205,28 +205,24 @@ function drawBracelet(ctx: CanvasRenderingContext2D, elbow: Pt, hand: Pt): void 
 
 /** Wavy bob behind her face; puffs out a little when she's startled. Head coords (centre 0,0). */
 function drawHairBack(ctx: CanvasRenderingContext2D, puff: number): void {
-  const k = 1 + 0.07 * puff;
+  // sleek and hugging the head: straight smooth sides, a soft hem, no puff when startled
+  void puff;
   ctx.save();
-  ctx.scale(k, k);
   ctx.beginPath();
-  ctx.moveTo(0, -50);
-  ctx.bezierCurveTo(-44, -52, -64, -22, -58, 14);
-  ctx.bezierCurveTo(-56, 32, -66, 44, -58, 58);
-  ctx.quadraticCurveTo(-48, 68, -40, 58);
-  ctx.quadraticCurveTo(-30, 66, -24, 54);
-  ctx.lineTo(24, 54);
-  ctx.quadraticCurveTo(30, 66, 40, 58);
-  ctx.quadraticCurveTo(48, 68, 58, 58);
-  ctx.bezierCurveTo(66, 44, 56, 32, 58, 14);
-  ctx.bezierCurveTo(64, -22, 44, -52, 0, -50);
+  ctx.moveTo(0, -48);
+  ctx.bezierCurveTo(-34, -49, -45, -22, -43, 8);
+  ctx.bezierCurveTo(-42, 26, -43, 40, -39, 52);
+  ctx.quadraticCurveTo(0, 59, 39, 52);
+  ctx.bezierCurveTo(43, 40, 42, 26, 43, 8);
+  ctx.bezierCurveTo(45, -22, 34, -49, 0, -48);
   ctx.closePath();
   outlined(ctx, HAIR, 4);
-  // a couple of loose waves
+  // one gentle highlight each side
   ctx.beginPath();
-  ctx.moveTo(-50, 8);
-  ctx.quadraticCurveTo(-58, 28, -48, 46);
-  ctx.moveTo(50, 8);
-  ctx.quadraticCurveTo(58, 28, 48, 46);
+  ctx.moveTo(-37, 12);
+  ctx.quadraticCurveTo(-40, 30, -35, 44);
+  ctx.moveTo(37, 12);
+  ctx.quadraticCurveTo(40, 30, 35, 44);
   line(ctx, 3, HAIR_SHINE);
   ctx.restore();
 }
@@ -334,8 +330,8 @@ function drawBangs(ctx: CanvasRenderingContext2D): void {
     ctx.scale(s, 1);
     ctx.beginPath();
     ctx.moveTo(1, -47);
-    ctx.bezierCurveTo(-30, -47, -41, -24, -39, 4);
-    ctx.bezierCurveTo(-38, 18, -42, 30, -35, 40);
+    ctx.bezierCurveTo(-30, -47, -39, -24, -37, 4);
+    ctx.bezierCurveTo(-37, 20, -38, 34, -33, 46);
     ctx.bezierCurveTo(-30, 22, -31, -6, -25, -20);
     ctx.quadraticCurveTo(-14, -36, 1, -47);
     ctx.closePath();
